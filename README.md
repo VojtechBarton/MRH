@@ -40,6 +40,10 @@ pip install -r requirements.txt
 
 ## Quick Start
 
+### Testing Data
+
+Reference mzML files for experimentation and validation are available on Zenodo: https://zenodo.org/records/4521878 (DOI: 10.5281/zenodo.4521877). Download the archive, extract it locally, and point the example commands below to the mzML path.
+
 ### Basic Usage
 
 ```python
