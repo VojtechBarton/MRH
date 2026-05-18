@@ -1,62 +1,18 @@
 import logging
+from typing import List, Tuple
+
 import pandas as pd
 import numpy as np
-import scipy.interpolate as sinterp
 import scipy.ndimage as ndi
 import cv2
+import skimage.morphology as morph
 
 import config
-from decomposition import *
+from decomposition import interpolate_grid
 from skimage.segmentation import watershed
 
 
-#
-# PEAK PICKING PART
-#
-def interpolate_grid(Z, method='linear') -> np.ndarray:
-    """Return interpolated image for watershed segmentation.
-
-    Args:
-        Z: Array from summary function of Gridder class
-        method: Interpolation method ('linear', 'nearest', 'cubic')
-
-    Returns:
-        np.ndarray: Interpolated grid (image) of data
-        
-    Raises:
-        ValueError: If input array is invalid
-    """
-    if Z is None or Z.size == 0:
-        raise ValueError("Input array Z cannot be empty or None")
-        
-    indices = np.where(Z > 0)
-    if len(indices[0]) == 0:
-        # Return original array if no positive values found
-        return Z
-        
-    val = Z[indices]
-    
-    try:
-        grid = sinterp.griddata(indices,
-                                val,
-                                np.indices(Z.shape).T,
-                                method=method,
-                                fill_value=0)
-        
-        result = grid.T
-        # Ensure no NaN values
-        if np.any(np.isnan(result)):
-            result = np.nan_to_num(result, nan=0.0)
-            
-        return result
-        
-    except Exception as e:
-        logger = logging.getLogger(__name__)
-        logger.warning(f"Interpolation failed with method '{method}': {str(e)}. Returning original array.")
-        return Z
-
-
-def watershed_v1(Z):
+def watershed_v1(Z: np.ndarray) -> Tuple[np.ndarray, List[Tuple[int, int]], List[int]]:
     """Apply watershed segmentation to find peaks in 2D data.
 
     Args:
@@ -67,18 +23,18 @@ def watershed_v1(Z):
             - labels: labeled regions from watershed
             - peaks: list of peak coordinates (row, col)
             - lab_ind: list of label indices
-            
+
     Raises:
         ValueError: If input array is invalid
     """
     logger = logging.getLogger(__name__)
-    
+
     if Z is None or Z.size == 0:
         raise ValueError("Input array Z cannot be empty or None")
-        
+
     if len(Z.shape) != 2:
         raise ValueError("Input array Z must be 2-dimensional")
-    
+
     try:
         mask = (Z > 0).astype(np.uint8)
         distance = Z
@@ -104,19 +60,16 @@ def watershed_v1(Z):
         raise
 
 
-def score(x0, roi, d=config.d):
+def score(x0, roi: pd.DataFrame, d: Tuple[float, float] = config.d) -> float:
     """Calculate quality score for a peak based on local neighborhood.
-    
+
     Args:
         x0: Peak data point (Series or dict with 'mz', 'rt', 'intensity')
         roi: Region of interest DataFrame with columns 'mz', 'rt', 'intensity'
         d: Tuple of (mz_tolerance, rt_tolerance) for neighborhood definition
-        
+
     Returns:
         float: Quality score between 0 and 1
-        
-    Raises:
-        ValueError: If inputs are invalid
     """
     logger = logging.getLogger(__name__)
     
@@ -172,14 +125,14 @@ def score(x0, roi, d=config.d):
         return 0.0
 
 
-def watershed_v2(X, mz_lv, rt_lv):
+def watershed_v2(X: pd.DataFrame, mz_lv: int, rt_lv: int) -> Tuple[pd.DataFrame, pd.DataFrame, List, List[float]]:
     """Apply watershed segmentation to extract peaks from mass spectrometry data.
-    
+
     Args:
         X: DataFrame with columns 'mz', 'rt', 'intensity'
         mz_lv: m/z resolution level (power of 10)
         rt_lv: retention time resolution level (power of 10)
-        
+
     Returns:
         tuple: (csv, csv_raw, peaks, peaksQ) containing peak information
     """
@@ -260,20 +213,22 @@ def watershed_v2(X, mz_lv, rt_lv):
         raise
 
 
-def peak_picker_worker(Tree, mz, rt, lv, k=0, csv=None, csv_raw=None, peaks=None, peaksq=None):
+def peak_picker_worker(Tree, mz: List[int], rt: List[int], lv: int, k: int = 0,
+                       csv: pd.DataFrame = None, csv_raw: pd.DataFrame = None,
+                       peaks: List = None, peaksq: List[float] = None) -> Tuple[pd.DataFrame, pd.DataFrame, List, List[float]]:
     """Recursively extract peaks from tree nodes at specified level.
-    
+
     Args:
         Tree: Node object from decomposition tree
         mz: List of m/z resolution levels
-        rt: List of retention time resolution levels  
+        rt: List of retention time resolution levels
         lv: Target level for peak extraction
         k: Current recursion depth
         csv: Accumulated peak coordinates (created if None)
         csv_raw: Accumulated raw peak data (created if None)
         peaks: Accumulated peak lists (created if None)
         peaksq: Accumulated peak quality scores (created if None)
-        
+
     Returns:
         tuple: (csv, csv_raw, peaks, peaksq) containing all extracted peak data
     """
@@ -332,18 +287,18 @@ def peak_picker_worker(Tree, mz, rt, lv, k=0, csv=None, csv_raw=None, peaks=None
         raise
 
 
-def peak_picker(Tree, mz, rt, lv):
+def peak_picker(Tree, mz: List[int], rt: List[int], lv: int) -> pd.DataFrame:
     """Extract peaks from multiresolution tree at specified level.
-    
+
     Args:
         Tree: Root node of the decomposition tree
         mz: List of m/z resolution levels
         rt: List of retention time resolution levels
         lv: Level index for peak extraction
-        
+
     Returns:
         pd.DataFrame: DataFrame with peak data including scores
-        
+
     Raises:
         ValueError: If parameters are invalid
         IndexError: If lv is out of range

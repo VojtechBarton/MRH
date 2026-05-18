@@ -418,8 +418,8 @@ class Visualizer:
         self.path = Path(path)
         if not self.path.is_file():
             raise ValueError("Argument is not a file.")
-        if not self.path.suffix != "pk1":
-            raise ValueError("Expected .pk1 file, not " + self.path.suffix + ".")
+        if self.path.suffix not in ['.pkl', '.pk1']:
+            raise ValueError(f"Expected .pkl or .pk1 file, got {self.path.suffix}")
 
         app = QtWidgets.QApplication(sys.argv)
         self.canvas = MplCanvas()

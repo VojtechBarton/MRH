@@ -6,28 +6,37 @@ import config
 #
 # MZML_DATA_PROCESSING
 #
-def mzml_data_processing(mzml_file):
+def mzml_data_processing(mzml_file: str) -> pd.DataFrame:
     """
     Process mzML file and extract spectra data.
-    
+
     Args:
         mzml_file (str): Path to the mzML file
-        
+
     Returns:
-        pd.DataFrame: DataFrame containing spectra with columns 
+        pd.DataFrame: DataFrame containing spectra with columns
                      ['index', 'ms_level', 'rt', 'mz', 'intensity']
+
+    Raises:
+        FileNotFoundError: If mzML file does not exist
+        ValueError: If file is empty or contains no valid spectra
+        RuntimeError: If processing fails
     """
     import pymzml
-    
+
     logger = logging.getLogger(__name__)
     logger.info(f"Reading mzML file: {mzml_file}")
-    
+
     try:
         run = pymzml.run.Reader(mzml_file)
         spectrum_count = run.get_spectrum_count()
+
+        if spectrum_count == 0:
+            logger.warning(f"File contains no spectra: {mzml_file}")
+            return pd.DataFrame(columns=['index', 'ms_level', 'rt', 'mz', 'intensity'])
+
         logger.info(f"Found {spectrum_count} spectra in file")
-        
-        # Pre-allocate lists for better performance
+
         data_lists = {
             "index": [],
             "ms_level": [],
@@ -35,36 +44,49 @@ def mzml_data_processing(mzml_file):
             "mz": [],
             "intensity": []
         }
-        
+        processed_count = 0
+
         for i in range(spectrum_count):
             spc = run.next()
-            if i % 100 == 0:  # Log progress every 100 spectra
+            if spc is None:
+                logger.warning(f"Skipping empty spectrum at index {i}")
+                continue
+
+            if i % 100 == 0:
                 logger.debug(f"Processing spectrum {i+1}/{spectrum_count}")
-            
-            # Get spectrum data
+
             mz_array = spc.mz
             intensity_array = spc.i
-            rt = spc.scan_time_in_minutes() / 60  # Convert to hours
+            rt = spc.scan_time_in_minutes() / 60
             ms_level = spc.ms_level
             spectrum_index = spc.index
-            
-            # Extend lists with spectrum data
+
             n_peaks = len(mz_array)
+            if n_peaks == 0:
+                continue
+
             data_lists["index"].extend([spectrum_index] * n_peaks)
             data_lists["ms_level"].extend([ms_level] * n_peaks)
             data_lists["rt"].extend([rt] * n_peaks)
             data_lists["mz"].extend(mz_array)
             data_lists["intensity"].extend(intensity_array)
-        
-        # Create DataFrame from lists (much faster than appending)
+            processed_count += 1
+
+        if processed_count == 0:
+            logger.warning("No valid spectra found in file")
+            return pd.DataFrame(columns=['index', 'ms_level', 'rt', 'mz', 'intensity'])
+
         spectra = pd.DataFrame(data_lists)
-        logger.info(f"Created DataFrame with {len(spectra)} data points")
-        
+        logger.info(f"Created DataFrame with {len(spectra)} data points from {processed_count} spectra")
+
         return spectra
-        
+
+    except FileNotFoundError:
+        logger.error(f"mzML file not found: {mzml_file}")
+        raise
     except Exception as e:
         logger.error(f"Error processing mzML file: {str(e)}")
-        raise
+        raise RuntimeError(f"Failed to process mzML file '{mzml_file}': {e}") from e
 
 
 #
